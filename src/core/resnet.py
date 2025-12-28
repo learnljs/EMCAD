@@ -4,10 +4,13 @@
 可作为心脏图像分割模型的编码器，输出多尺度特征图用于解码器。
 """
 
+import logging
 import math
 
 import torch.nn as nn
 import torch.utils.model_zoo as model_zoo
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "ResNet",
@@ -317,9 +320,9 @@ def resnet34(pretrained=False, **kwargs):
     """
     model = ResNet(BasicBlock, [3, 4, 6, 3], **kwargs)
     if pretrained:
-        print("Using pretrained weight!")
+        logger.info("Using pretrained weight!")
         pretrained_dict = model_zoo.load_url(model_urls["resnet34"])
-        print("Pretrain model has been loaded!")
+        logger.info("Pretrain model has been loaded!")
         model.load_state_dict(pretrained_dict)
     return model
 

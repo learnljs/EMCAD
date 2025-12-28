@@ -8,7 +8,7 @@ setup(
     description="EMCADNet: Efficient Multi-scale Convolutional Attention Decoding for Medical Image Segmentation",
     long_description=open("README.md").read(),
     long_description_content_type="text/markdown",
-    url="https://github.com/yourusername/EMCADNet",
+    url="https://github.com/learnljs/EMCAD",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
     classifiers=[

@@ -5,6 +5,7 @@
 支持训练和测试阶段的心脏图像预处理与增强操作。
 """
 
+import logging
 import os
 import random
 
@@ -13,6 +14,8 @@ import torch
 import torch.utils.data as data
 import torchvision.transforms as transforms
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 
 class PolypDataset(data.Dataset):
@@ -50,7 +53,7 @@ class PolypDataset(data.Dataset):
         self.size = len(self.images)
 
         if self.augmentations == "True":
-            print("Using RandomRotation, RandomFlip")
+            logger.info("Using RandomRotation, RandomFlip")
             self.img_transform = transforms.Compose(
                 [
                     transforms.RandomRotation(

@@ -1,362 +1,264 @@
-"""Synapse 数据集推理入口。"""
+"""Synapse 数据集测试模块。"""
 
-import argparse
-import logging
 import os
-import random
 import sys
 
-import numpy as np
+import pytest
 import torch
-import torch.backends.cudnn as cudnn
-from torch.utils.data import DataLoader
-from tqdm import tqdm
+
+sys.path.insert(0, os.path.abspath("../.."))
 
 from src.core.networks import EMCADNet
-from src.utils.dataset_synapse import Synapse_dataset
-from src.utils.utils import test_single_volume
+from src.utils.config import Config
 
 
-def build_parser():
-    """构建推理参数解析器。"""
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--volume_path",
-        type=str,
-        default="./data/synapse/test_vol_h5_new",
-        help="root dir for validation volume data",
-    )
-    parser.add_argument("--dataset", type=str, default="Synapse", help="experiment_name")
-    parser.add_argument("--num_classes", type=int, default=9, help="output channel of network")
-    parser.add_argument("--list_dir", type=str, default="./lists/lists_Synapse", help="list dir")
+class TestEMCADNet:
+    """EMCADNet 模型测试类。"""
 
-    parser.add_argument(
-        "--encoder",
-        type=str,
-        default="pvt_v2_b2",
-        help="Name of encoder: pvt_v2_b2, pvt_v2_b0, resnet18, resnet34 ...",
-    )
-    parser.add_argument(
-        "--expansion_factor",
-        type=int,
-        default=2,
-        help="expansion factor in MSCB block",
-    )
-    parser.add_argument(
-        "--kernel_sizes",
-        type=int,
-        nargs="+",
-        default=[1, 3, 5],
-        help="multi-scale kernel sizes in MSDC block",
-    )
-    parser.add_argument("--lgag_ks", type=int, default=3, help="Kernel size in LGAG")
-    parser.add_argument(
-        "--activation_mscb",
-        type=str,
-        default="relu6",
-        help="activation used in MSCB: relu6 or relu",
-    )
-    parser.add_argument(
-        "--no_dw_parallel",
-        action="store_true",
-        default=False,
-        help="use this flag to disable depth-wise parallel convolutions",
-    )
-    parser.add_argument(
-        "--concatenation",
-        action="store_true",
-        default=False,
-        help="use this flag to concatenate feature maps in MSDC block",
-    )
-    parser.add_argument(
-        "--no_pretrain",
-        action="store_true",
-        default=False,
-        help="use this flag to turn off loading pretrained enocder weights",
-    )
-    parser.add_argument(
-        "--pretrained_dir",
-        type=str,
-        default="./pretrained_pth/pvt/",
-        help="path to pretrained encoder dir",
-    )
-    parser.add_argument(
-        "--supervision",
-        type=str,
-        default="mutation",
-        help="loss supervision: mutation, deep_supervision or last_layer",
-    )
-
-    parser.add_argument(
-        "--max_iterations",
-        type=int,
-        default=30000,
-        help="maximum epoch number to train",
-    )
-    parser.add_argument(
-        "--max_epochs", type=int, default=300, help="maximum epoch number to train"
-    )
-    parser.add_argument("--batch_size", type=int, default=6, help="batch_size per gpu")
-    parser.add_argument(
-        "--base_lr", type=float, default=0.0001, help="segmentation network learning rate"
-    )
-    parser.add_argument("--img_size", type=int, default=224, help="input patch size of network input")
-    parser.add_argument(
-        "--is_savenii",
-        action="store_true",
-        default=True,
-        help="whether to save results during inference",
-    )
-
-    parser.add_argument(
-        "--test_save_dir", type=str, default="predictions", help="saving prediction as nii"
-    )
-    parser.add_argument(
-        "--deterministic", type=int, default=1, help="whether use deterministic training"
-    )
-    parser.add_argument("--seed", type=int, default=2222, help="random seed")
-    return parser
-
-
-def get_class_names(num_classes):
-    """根据类别数量返回类别名称列表。"""
-    if num_classes == 14:
-        return [
-            "spleen",
-            "right kidney",
-            "left kidney",
-            "gallbladder",
-            "esophagus",
-            "liver",
-            "stomach",
-            "aorta",
-            "inferior vena cava",
-            "portal vein and splenic vein",
-            "pancreas",
-            "right adrenal gland",
-            "left adrenal gland",
-        ]
-    return [
-        "spleen",
-        "right kidney",
-        "left kidney",
-        "gallbladder",
-        "pancreas",
-        "liver",
-        "stomach",
-        "aorta",
-    ]
-
-
-def inference(args, model, class_names, test_save_path=None):
-    """在 Synapse 上执行推理。"""
-    db_test = args.Dataset(
-        base_dir=args.volume_path,
-        split="test_vol",
-        list_dir=args.list_dir,
-        nclass=args.num_classes,
-    )
-    testloader = DataLoader(db_test, batch_size=1, shuffle=False, num_workers=1)
-    logging.info("%s test iterations per epoch", len(testloader))
-    model.eval()
-    metric_list = 0.0
-    for i_batch, sampled_batch in tqdm(enumerate(testloader)):
-        image, label, case_name = (
-            sampled_batch["image"],
-            sampled_batch["label"],
-            sampled_batch["case_name"][0],
+    @pytest.fixture
+    def config(self):
+        """加载默认配置。"""
+        config_path = os.path.join(
+            os.path.dirname(__file__), "..", "configs", "default.yaml"
         )
-        metric_i = test_single_volume(
-            image,
-            label,
-            model,
-            classes=args.num_classes,
-            patch_size=[args.img_size, args.img_size],
-            test_save_path=test_save_path,
-            case=case_name,
-            z_spacing=1,
-            class_names=class_names,
+        if os.path.exists(config_path):
+            return Config.from_yaml(config_path)
+        return Config()
+
+    @pytest.fixture
+    def model(self, config):
+        """创建测试用模型。"""
+        return EMCADNet(
+            num_classes=config.model.num_classes,
+            encoder=config.model.encoder,
+            kernel_sizes=config.model.kernel_sizes,
+            expansion_factor=config.model.expansion_factor,
+            dw_parallel=config.model.dw_parallel,
+            add=config.model.add,
+            lgag_ks=config.model.lgag_ks,
+            activation=config.model.activation,
+            pretrain=False,
         )
-        metric_list += np.array(metric_i)
-        logging.info(
-            "idx %d case %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f",
-            i_batch,
-            case_name,
-            np.mean(metric_i, axis=0)[0],
-            np.mean(metric_i, axis=0)[1],
-            np.mean(metric_i, axis=0)[2],
-            np.mean(metric_i, axis=0)[3],
+
+    def test_model_initialization(self, model, config):
+        """测试模型初始化。"""
+        assert model is not None
+        assert isinstance(model, torch.nn.Module)
+        assert model.num_classes == config.model.num_classes
+
+    def test_forward_pass(self, model):
+        """测试前向传播。"""
+        batch_size = 2
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size)
+
+        with torch.no_grad():
+            outputs = model(x, mode="test")
+
+        assert outputs is not None
+        if isinstance(outputs, list):
+            assert len(outputs) > 0
+            assert outputs[0].shape == (batch_size, model.num_classes, img_size, img_size)
+        else:
+            assert outputs.shape == (batch_size, model.num_classes, img_size, img_size)
+
+    def test_training_mode(self, model):
+        """测试训练模式前向传播。"""
+        batch_size = 2
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size)
+
+        model.train()
+        with torch.no_grad():
+            outputs = model(x, mode="train")
+
+        assert outputs is not None
+
+    def test_get_loss(self, model):
+        """测试损失计算。"""
+        batch_size = 2
+        img_size = 224
+        num_classes = model.num_classes
+
+        x = torch.randn(batch_size, 3, img_size, img_size)
+        outputs = model(x, mode="test")
+        targets = torch.randint(0, num_classes, (batch_size, 1, img_size, img_size))
+
+        loss = model.get_loss(outputs, targets)
+
+        assert loss is not None
+        assert isinstance(loss, torch.Tensor)
+        assert loss.item() >= 0
+
+    def test_multi_scale_outputs(self, model):
+        """测试多尺度输出。"""
+        batch_size = 2
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size)
+
+        with torch.no_grad():
+            outputs = model(x, mode="train")
+
+        assert isinstance(outputs, list)
+        assert len(outputs) == 4
+
+    def test_single_channel_input(self, model):
+        """测试单通道输入。"""
+        batch_size = 2
+        img_size = 224
+        x = torch.randn(batch_size, 1, img_size, img_size)
+
+        with torch.no_grad():
+            outputs = model(x, mode="test")
+
+        assert outputs is not None
+        if isinstance(outputs, list):
+            assert outputs[0].shape == (batch_size, model.num_classes, img_size, img_size)
+
+    def test_parameter_count(self, model):
+        """测试参数计数。"""
+        num_params = model.count_parameters()
+
+        assert isinstance(num_params, int)
+        assert num_params > 0
+        assert num_params > 1e6
+
+    def test_save_load_state_dict(self, model, tmp_path):
+        """测试模型状态保存和加载。"""
+        state_dict = model.state_dict()
+
+        save_path = os.path.join(tmp_path, "model.pth")
+        model.save(save_path)
+
+        assert os.path.exists(save_path)
+
+        new_model = EMCADNet(
+            num_classes=model.num_classes,
+            encoder="pvt_v2_b2",
+            pretrain=False,
         )
-    metric_list = metric_list / len(db_test)
-    for i in range(1, args.num_classes):
-        logging.info(
-            "Mean class (%d) %s mean_dice %f mean_hd95 %f, mean_jacard %f mean_asd %f",
-            i,
-            class_names[i - 1],
-            metric_list[i - 1][0],
-            metric_list[i - 1][1],
-            metric_list[i - 1][2],
-            metric_list[i - 1][3],
+        new_model.load_state_dict(save_path)
+
+    def test_to_device(self, model):
+        """测试设备迁移。"""
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        model_device = model.to(device)
+
+        assert next(model_device.parameters()).device == device
+
+        batch_size = 2
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size).to(device)
+
+        with torch.no_grad():
+            outputs = model_device(x, mode="test")
+
+        assert outputs is not None
+
+
+class TestConfig:
+    """配置管理测试类。"""
+
+    def test_config_creation(self):
+        """测试配置创建。"""
+        config = Config()
+
+        assert config is not None
+        assert hasattr(config, "dataset")
+        assert hasattr(config, "model")
+        assert hasattr(config, "training")
+        assert hasattr(config, "output")
+        assert hasattr(config, "logging")
+
+    def test_config_from_yaml(self):
+        """测试从 YAML 加载配置。"""
+        config_path = os.path.join(
+            os.path.dirname(__file__), "..", "configs", "default.yaml"
         )
-    performance = np.mean(metric_list, axis=0)[0]
-    mean_hd95 = np.mean(metric_list, axis=0)[1]
-    mean_jacard = np.mean(metric_list, axis=0)[2]
-    mean_asd = np.mean(metric_list, axis=0)[3]
-    logging.info(
-        "Testing performance in best val model: mean_dice : %f mean_hd95 : %f, "
-        "mean_jacard : %f mean_asd : %f",
-        performance,
-        mean_hd95,
-        mean_jacard,
-        mean_asd,
-    )
-    return "Testing Finished!"
 
+        if os.path.exists(config_path):
+            config = Config.from_yaml(config_path)
 
-def build_snapshot_path(args, dataset_name):
-    """生成推理输出路径。"""
-    aggregation = "concat" if args.concatenation else "add"
-    dw_mode = "series" if args.no_dw_parallel else "parallel"
-    run = 1
+            assert config is not None
+            assert config.dataset is not None
+            assert config.model is not None
+            assert config.training is not None
 
-    args.exp = (
-        args.encoder
-        + "_EMCAD_kernel_sizes_"
-        + str(args.kernel_sizes)
-        + "_dw_"
-        + dw_mode
-        + "_"
-        + aggregation
-        + "_lgag_ks_"
-        + str(args.lgag_ks)
-        + "_ef"
-        + str(args.expansion_factor)
-        + "_act_mscb_"
-        + args.activation_mscb
-        + "_loss_"
-        + args.supervision
-        + "_output_final_layer_Run"
-        + str(run)
-        + "_"
-        + dataset_name
-        + str(args.img_size)
-    )
+    def test_config_to_dict(self):
+        """测试配置序列化。"""
+        config = Config()
+        config_dict = config.to_dict()
 
-    snapshot_path = "model_pth/{}/{}".format(
-        args.exp,
-        args.encoder
-        + "_EMCAD_kernel_sizes_"
-        + str(args.kernel_sizes)
-        + "_dw_"
-        + dw_mode
-        + "_"
-        + aggregation
-        + "_lgag_ks_"
-        + str(args.lgag_ks)
-        + "_ef"
-        + str(args.expansion_factor)
-        + "_act_mscb_"
-        + args.activation_mscb
-        + "_loss_"
-        + args.supervision
-        + "_output_final_layer_Run"
-        + str(run),
-    )
-    snapshot_path = snapshot_path.replace("[", "").replace("]", "").replace(", ", "_")
+        assert isinstance(config_dict, dict)
+        assert "dataset" in config_dict
+        assert "model" in config_dict
+        assert "training" in config_dict
 
-    if not args.no_pretrain:
-        snapshot_path = snapshot_path + "_pretrain"
-    if args.max_iterations != 50000:
-        snapshot_path = snapshot_path + "_" + str(args.max_iterations)[0:2] + "k"
-    if args.max_epochs != 300:
-        snapshot_path = snapshot_path + "_epo" + str(args.max_epochs)
-    snapshot_path = snapshot_path + "_bs" + str(args.batch_size)
-    if args.base_lr != 0.0001:
-        snapshot_path = snapshot_path + "_lr" + str(args.base_lr)
-    snapshot_path = snapshot_path + "_" + str(args.img_size)
-    if args.seed != 1234:
-        snapshot_path = snapshot_path + "_s" + str(args.seed)
-
-    return snapshot_path
-
-
-def main():
-    """主入口函数。"""
-    parser = build_parser()
-    args = parser.parse_args()
-
-    if not args.deterministic:
-        cudnn.benchmark = True
-        cudnn.deterministic = False
-    else:
-        cudnn.benchmark = False
-        cudnn.deterministic = True
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    torch.cuda.manual_seed(args.seed)
-
-    dataset_config = {
-        "Synapse": {
-            "Dataset": Synapse_dataset,
-            "volume_path": args.volume_path,
-            "list_dir": args.list_dir,
-            "num_classes": args.num_classes,
-            "z_spacing": 1,
+    def test_config_from_dict(self):
+        """测试配置反序列化。"""
+        data = {
+            "dataset": {"name": "Test", "num_classes": 4},
+            "model": {"encoder": "pvt_v2_b2", "num_classes": 4},
         }
-    }
-    dataset_name = args.dataset
-    args.num_classes = dataset_config[dataset_name]["num_classes"]
-    args.volume_path = dataset_config[dataset_name]["volume_path"]
-    args.Dataset = dataset_config[dataset_name]["Dataset"]
-    args.list_dir = dataset_config[dataset_name]["list_dir"]
-    args.z_spacing = dataset_config[dataset_name]["z_spacing"]
-    print(args.no_pretrain)
 
-    snapshot_path = build_snapshot_path(args, dataset_name)
+        config = Config.from_dict(data)
 
-    model = EMCADNet(
-        num_classes=args.num_classes,
-        kernel_sizes=args.kernel_sizes,
-        expansion_factor=args.expansion_factor,
-        dw_parallel=not args.no_dw_parallel,
-        add=not args.concatenation,
-        lgag_ks=args.lgag_ks,
-        activation=args.activation_mscb,
-        encoder=args.encoder,
-        pretrain=not args.no_pretrain,
-        pretrained_dir=args.pretrained_dir,
-    )
-    model.cuda()
+        assert config is not None
+        assert config.dataset.name == "Test"
+        assert config.model.num_classes == 4
 
-    snapshot = os.path.join(snapshot_path, "best.pth")
-    if not os.path.exists(snapshot):
-        snapshot = snapshot.replace("best", "epoch_" + str(args.max_epochs - 1))
-    model.load_state_dict(torch.load(snapshot))
-    snapshot_name = snapshot_path.split("/")[-1]
 
-    log_folder = "test_log/test_log_" + args.exp
-    os.makedirs(log_folder, exist_ok=True)
-    logging.basicConfig(
-        filename=log_folder + "/" + snapshot_name + ".txt",
-        level=logging.INFO,
-        format="[%(asctime)s.%(msecs)03d] %(message)s",
-        datefmt="%H:%M:%S",
-    )
-    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
-    logging.info(str(args))
-    logging.info(snapshot_name)
+class TestInference:
+    """推理流程测试类。"""
 
-    if args.is_savenii:
-        args.test_save_dir = os.path.join(snapshot_path, "predictions")
-        test_save_path = os.path.join(args.test_save_dir, args.exp, snapshot_name + "2")
-        os.makedirs(test_save_path, exist_ok=True)
-    else:
-        test_save_path = None
+    @pytest.fixture
+    def trained_model(self):
+        """创建预训练模型（用于推理测试）。"""
+        model = EMCADNet(
+            num_classes=9,
+            encoder="pvt_v2_b2",
+            kernel_sizes=[1, 3, 5],
+            expansion_factor=2,
+            dw_parallel=True,
+            add=True,
+            lgag_ks=3,
+            activation="relu",
+            pretrain=False,
+        )
+        return model
 
-    class_names = get_class_names(args.num_classes)
-    inference(args, model, class_names, test_save_path)
+    def test_inference_pipeline(self, trained_model):
+        """测试推理流程。"""
+        trained_model.eval()
+
+        batch_size = 1
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size)
+
+        with torch.no_grad():
+            outputs = trained_model(x, mode="test")
+
+        predictions = torch.argmax(outputs, dim=1) if isinstance(outputs, torch.Tensor) else torch.argmax(outputs[0], dim=1)
+
+        assert predictions.shape == (batch_size, img_size, img_size)
+
+    def test_dice_calculation(self, trained_model):
+        """测试 Dice 指标计算。"""
+        trained_model.eval()
+
+        batch_size = 1
+        img_size = 224
+        x = torch.randn(batch_size, 3, img_size, img_size)
+        target = torch.randint(0, 9, (batch_size, 1, img_size, img_size))
+
+        with torch.no_grad():
+            outputs = trained_model(x, mode="test")
+
+        loss = trained_model.get_loss(outputs, target)
+
+        assert loss is not None
+        assert isinstance(loss, torch.Tensor)
 
 
 if __name__ == "__main__":
-    main()
+    pytest.main([__file__, "-v"])

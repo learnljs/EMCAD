@@ -1,5 +1,8 @@
 """训练、评估与可视化相关的工具函数。"""
 
+import logging
+import os
+
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,6 +15,8 @@ from scipy.ndimage import zoom
 from segmentation_mask_overlay import overlay_masks
 from thop import clever_format
 from thop import profile
+
+logger = logging.getLogger(__name__)
 
 
 def powerset(seq):
@@ -121,9 +126,7 @@ def CalParams(model, input_tensor):
     """
     flops, params = profile(model, inputs=(input_tensor,))
     flops, params = clever_format([flops, params], "%.3f")
-    print("[Statistics Information]\nFLOPs: {}\nParams: {}".format(
-        flops, params
-    ))
+    logger.info("FLOPs: %s, Params: %s", flops, params)
 
 
 def one_hot_encoder(input_tensor, dataset, n_classes=None):
@@ -486,25 +489,18 @@ def cal_params_flops(model, size, logger):
     """记录模型 FLOPs 与参数量信息。"""
     input_tensor = torch.randn(1, 3, size, size).cuda()
     flops, params = profile(model, inputs=(input_tensor,))
-    print("flops", flops / 1e9)  # 打印计算量
-    print("params", params / 1e6)  # 打印参数量
+    logger.info("FLOPs: %.3f G, Params: %.3f M", flops / 1e9, params / 1e6)
 
     total = sum(p.numel() for p in model.parameters())
-    print("Total params: %.2fM" % (total / 1e6))
-    logger.info(
-        "flops: %s, params: %s, Total params: : %.4f",
-        flops / 1e9,
-        params / 1e6,
-        total / 1e6,
-    )
+    logger.info("Total params: %.2fM", total / 1e6)
 
 
 def print_model_stats(model, input_size=(3, 224, 224)):
     """打印模型的 GMACs 与参数量。"""
     total_params = sum(p.numel() for p in model.parameters())
-    print(f"Model created, param count: {total_params}")
+    logger.info("Model created, param count: %d", total_params)
 
     macs, params = get_model_complexity_info(
         model, input_size, as_strings=True, print_per_layer_stat=True
     )
-    print(f"Model: {macs} GMACs, {params} parameters")
+    logger.info("Model: %s GMACs, %s parameters", macs, params)

@@ -1,11 +1,14 @@
 """将 Synapse 数据集预处理为多帧 NPZ/H5 格式。"""
 
+import logging
 import os
 from time import time
 
 import h5py
 import nibabel as nib
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def process_split(split, ct_path, seg_path, save_path, upper, lower):
@@ -66,9 +69,9 @@ def process_split(split, ct_path, seg_path, save_path, upper, lower):
                 label=seg_array_s,
             )
 
-        print("already use {:.3f} min".format((time() - start_time) / 60))
-        print("-----------")
-    print("max_size " + str(min_size))
+        logger.info("Processing completed in %.3f min", (time() - start_time) / 60)
+        logger.info("---")
+    logger.info("max_size: %s", min_size)
     return min_size
 
 

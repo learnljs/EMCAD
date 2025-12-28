@@ -1,3 +1,4 @@
+# 本项目用于论文复现https://arxiv.org/abs/2405.06880
 # EMCAD：高效多尺度卷积注意力解码器用于医学图像分割
 
 本项目是论文《EMCAD：用于医学图像分割的高效多尺度卷积注意力解码器》的官方PyTorch实现，该论文发表于CVPR 2024。项目作者包括Md Mostafijur Rahman、Mustafa Munir和Radu Marculescu，均来自德克萨斯大学奥斯汀分校。
